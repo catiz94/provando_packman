@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Pac-Man</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#000; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; font-family:Arial,sans-serif; color:#fff; }
+#hud { display:flex; justify-content:space-between; width:420px; padding:6px 0; font-size:16px; font-weight:bold; }
+#hud span { color:#FFD700; }
+canvas { display:block; cursor:none; }
+#info { margin-top:8px; font-size:13px; color:#888; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div>SCORE: <span id="sc">0</span></div>
+  <div>LEVEL: <span id="lv">1</span></div>
+  <div>LIVES: <span id="li">❤❤❤</span></div>
+</div>
+<canvas id="c"></canvas>
+<div id="info">Frecce / WASD per muoversi — clicca qui se non risponde</div>
+
+<script>
+// ── MAPPA ────────────────────────────────────────────────────────────────────
+// 0=corridoio, 1=muro, 2=pallino, 3=power, 4=casa fantasmi (corridoio interno)
+const TEMPLATE = [
+"####################",
+"#........##........#",
+"#.##.###.##.###.##.#",
+"#o##.###.##.###.##o#",
+"#..................#",
+"#.##.#.######.#.##.#",
+"#....#...##...#....#",
+"####.### ## ###.####",
+"####.#      #.####",  // row 8
+"####.# ###-### #.####", // row 9 - ghost house door (-)
+"      #      #      ",  // row 10 - tunnel
+"####.# ###### #.####", // row 11
+"####.#        #.####", // row 12
+"####.# ###### #.####", // row 13
+"#........##........#",
+"#.##.###.##.###.##.#",
+"#o.#.....  .....#.o#",
+"##.#.#.######.#.#.##",
+"#....#...##...#....#",
+"#.######.##.######.#",
+"#..................#",
+"####################",
+];
+
+// Usa una mappa fissa e corretta
+const RAW = [
+"####################",
+"#........##........#",
+"#.##.###.##.###.##.#",
+"#o##.###.##.###.##o#",
+"#..................#",
+"#.##.#.######.#.##.#",
+"#....#...##...#....#",
+"####.###.##.###.####",
+"####.#..........#.##",
+"####.#.####.####.###",
+"    .  .    .  .    ",
+"####.#.######.#.####",
+"####.#..........#.##",
+"####.#.######.#.####",
+"#........##........#",
+"#.##.###.##.###.##.#",
+"#o.#................",
+"##.#.#.######.#.#.##",
+"#....#...##...#....#",
+"#.######.##.######.#",
+"#..................#",
+"####################",
+];
+
+// Mappa pulita definitiva 21 righe x 21 colonne
+const MAP_STR = [
+  "#####################",
+  "#........#.#........#",
+  "#.##.###.#.#.###.##.#",
+  "#o##.###.#.#.###.##o#",
+  "#...................#",
+  "#.##.#.#####.#.##.##",
+  "#....#...#...#....##",
+  "#####.## # ##.#####",
+  "#####.#     #.#####",
+  "#####.# ### #.#####",
+  "      . #-# .      ",
+  "#####.# ### #.#####",
+  "#####.#     #.#####",
+  "#####.## # ##.#####",
+  "#....#...#...#....##",
+  "#.##.#.#####.#.##.##",
+  "#o..................#",
+  "###.#.#.#####.#.#.##",
+  "#....#...#...#....##",
+  "#.##########.#####.#",
+  "#...................#",
+  "#####################",
+];
+
+// Mappa semplice testata e funzionante
+const ROWS = 23, COLS = 21;
+const CELL = 20;
+
+const M = [
+ [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+ [1,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,1],
+ [1,3,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,1,3,1],
+ [1,2,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,1,2,1],
+ [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+ [1,2,1,1,2,1,2,1,1,1,1,1,1,2,1,2,1,1,2,2,1],
+ [1,2,2,2,2,1,2,2,2,1,1,2,2,2,1,2,2,2,2,2,1],
+ [1,1,1,1,2,1,1,1,0,1,1,0,1,1,1,2,1,1,1,1,1],
+ [1,1,1,1,2,1,0,0,0,0,0,0,0,0,0,2,1,1,1,1,1],
+ [1,1,1,1,2,1,0,1,1,0,0,0,1,1,0,2,1,1,1,1,1],
+ [0,0,0,0,2,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0],
+ [1,1,1,1,2,1,0,1,1,1,1,1,1,1,0,2,1,1,1,1,1],
+ [1,1,1,1,2,1,0,0,0,0,0,0,0,0,0,2,1,1,1,1,1],
+ [1,1,1,1,2,1,0,1,1,1,1,1,1,1,0,2,1,1,1,1,1],
+ [1,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,1],
+ [1,2,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,1,2,1],
+ [1,3,2,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,3,1],
+ [1,1,2,1,2,1,2,1,1,1,1,1,1,2,1,2,1,1,2,1,1],
+ [1,2,2,2,2,1,2,2,2,1,1,2,2,2,1,2,2,2,2,2,1],
+ [1,2,1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,2,1],
+ [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+ [1,2,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,1,2,1],
+ [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+];
+
+const W = COLS, H = ROWS;
+const canvas = document.getElementById('c');
+canvas.width  = W * CELL;
+canvas.height = H * CELL;
+
+const ctx = canvas.getContext('2d');
+const scEl = document.getElementById('sc');
+const lvEl = document.getElementById('lv');
+const liEl = document.getElementById('li');
+
+// ── STATO ────────────────────────────────────────────────────────────────────
+let map, totalDots, score, lives, level, state, frightLeft, eatCombo;
+let pac, ghosts, particles;
+let frameId;
+
+const DIRS = { left:{r:0,c:-1}, right:{r:0,c:1}, up:{r:-1,c:0}, down:{r:1,c:0} };
+
+function wall(r,c) {
+  if (r<0||r>=H) return true;
+  c = ((c%W)+W)%W;
+  return map[r][c]===1;
+}
+
+function initLevel() {
+  map = M.map(row=>[...row]);
+  totalDots = 0;
+  for(let r=0;r<H;r++) for(let c=0;c<W;c++) if(map[r][c]===2||map[r][c]===3) totalDots++;
+  console.log('Dots this level:', totalDots);
+
+  pac = { r:20, c:10,
+          x:10*CELL+CELL/2, y:20*CELL+CELL/2,
+          dir:{r:0,c:0}, next:{r:0,c:0},
+          moving:false, frame:0 };
+
+  const spd = 1.5 + (level-1)*0.1;
+  const fspd = spd * 0.6;
+  ghosts = [
+    mkGhost(11,10,'#FF0000','blinky', spd, 0),
+    mkGhost(9, 10,'#FFB8FF','pinky',  spd, 60),
+    mkGhost(9, 9, '#00FFFF','inky',   spd, 120),
+    mkGhost(9, 11,'#FFB852','clyde',  spd, 180),
+  ];
+  frightLeft = 0;
+  eatCombo = 0;
+  particles = [];
+}
+
+function mkGhost(r,c,color,name,spd,delay) {
+  return {
+    r, c, x:c*CELL+CELL/2, y:r*CELL+CELL/2,
+    color, name, spd, fspd: spd*0.6,
+    dir:{r:-1,c:0}, next:{r:0,c:0},
+    mode:'house', // house | chase | scatter | frightened | eaten
+    houseTimer: delay,
+    frightenedTimer:0,
+    frame:0,
+  };
+}
+
+function reset() {
+  score=0; lives=3; level=1; state='ready';
+  initLevel();
+  updateHUD();
+  showState('PRONTI?', '#FFD700');
+  setTimeout(()=>{ state='play'; gameLoop(); }, 2000);
+}
+
+function updateHUD() {
+  scEl.textContent = score;
+  lvEl.textContent = level;
+  liEl.textContent = '❤'.repeat(lives);
+}
+
+function showState(txt, col) {
+  state = 'msg';
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = col;
+  ctx.font = 'bold 32px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText(txt, canvas.width/2, canvas.height/2);
+}
+
+// ── INPUT ────────────────────────────────────────────────────────────────────
+const KEY_DIR = {
+  ArrowLeft:{r:0,c:-1}, ArrowRight:{r:0,c:1},
+  ArrowUp:{r:-1,c:0},   ArrowDown:{r:1,c:0},
+  a:{r:0,c:-1}, d:{r:0,c:1}, w:{r:-1,c:0}, s:{r:1,c:0},
+  A:{r:0,c:-1}, D:{r:0,c:1}, W:{r:-1,c:0}, S:{r:1,c:0},
+};
+
+window.addEventListener('keydown', e => {
+  const d = KEY_DIR[e.key];
+  if (d) { pac.next = d; e.preventDefault(); }
+}, false);
+
+// Click per focus
+canvas.addEventListener('click', ()=>{ canvas.focus(); });
+canvas.setAttribute('tabindex','0');
+canvas.addEventListener('keydown', e => {
+  const d = KEY_DIR[e.key];
+  if (d) { pac.next = d; e.preventDefault(); }
+}, false);
+
+// ── LOGICA PACMAN ─────────────────────────────────────────────────────────────
+function stepPac() {
+  const onGrid = Math.abs(pac.x - (pac.c*CELL+CELL/2)) < 0.5 &&
+                 Math.abs(pac.y - (pac.r*CELL+CELL/2)) < 0.5;
+  if (onGrid) {
+    pac.x = pac.c*CELL+CELL/2;
+    pac.y = pac.r*CELL+CELL/2;
+
+    // prova svolta richiesta — accettata solo se percorribile ORA
+    const tnr = pac.r + pac.next.r, tnc = ((pac.c+pac.next.c)%W+W)%W;
+    if (pac.next.r!==0||pac.next.c!==0) {
+      if (!wall(tnr,tnc)) {
+        pac.dir = {...pac.next};
+      }
+      // scarta next: non bufferizzare svolte bloccate
+      pac.next = {r:0,c:0};
+    }
+
+    // avanza nella direzione corrente
+    const mr = pac.r+pac.dir.r, mc=((pac.c+pac.dir.c)%W+W)%W;
+    if (pac.dir.r!==0||pac.dir.c!==0) {
+      if (!wall(mr,mc)) {
+        pac.r = mr; pac.c = mc;
+        pac.moving = true;
+      } else {
+        pac.dir = {r:0,c:0};
+        pac.moving = false;
+      }
+    }
+
+    // mangia
+    const cv = map[pac.r][pac.c];
+    if(cv===2){ map[pac.r][pac.c]=0; score+=10; totalDots--; updateHUD(); }
+    else if(cv===3){
+      map[pac.r][pac.c]=0; score+=50; totalDots--; updateHUD();
+      frightLeft = Math.max(200-level*15,80);
+      eatCombo=0;
+      ghosts.forEach(g=>{ if(g.mode!=='eaten'&&g.mode!=='house'){ g.mode='frightened'; g.dir={r:-g.dir.r,c:-g.dir.c}; } });
+    }
+  }
+
+  // muovi pixel verso cella target
+  const tx = pac.c*CELL+CELL/2, ty = pac.r*CELL+CELL/2;
+  const spd = 2 + (level-1)*0.12;
+  if(Math.abs(pac.x-tx)>0) pac.x += Math.sign(tx-pac.x)*Math.min(spd,Math.abs(pac.x-tx));
+  if(Math.abs(pac.y-ty)>0) pac.y += Math.sign(ty-pac.y)*Math.min(spd,Math.abs(pac.y-ty));
+  pac.frame++;
+}
+
+// ── LOGICA FANTASMI ──────────────────────────────────────────────────────────
+const GHOST_SCATTER = [{r:0,c:19},{r:0,c:1},{r:22,c:19},{r:22,c:1}];
+
+function chooseGhostDir(g) {
+  let target;
+  if(g.mode==='frightened') {
+    // random
+    const opts = possibleDirs(g);
+    g.dir = opts[Math.floor(Math.random()*opts.length)] || g.dir;
+    return;
+  }
+  if(g.mode==='scatter') { target = GHOST_SCATTER[ghosts.indexOf(g)]; }
+  else if(g.mode==='eaten') { target = {r:9,c:10}; }
+  else {
+    // chase
+    if(g.name==='blinky') target={r:pac.r,c:pac.c};
+    else if(g.name==='pinky') target={r:pac.r+pac.dir.r*4,c:pac.c+pac.dir.c*4};
+    else if(g.name==='inky') {
+      const blinky=ghosts[0];
+      const pr2=pac.r+pac.dir.r*2,pc2=pac.c+pac.dir.c*2;
+      target={r:pr2+(pr2-blinky.r),c:pc2+(pc2-blinky.c)};
+    } else { // clyde
+      const dist=Math.abs(pac.r-g.r)+Math.abs(pac.c-g.c);
+      target = dist>8?{r:pac.r,c:pac.c}:GHOST_SCATTER[3];
+    }
+  }
+  const opts = possibleDirs(g);
+  if(!opts.length) return;
+  // scegli la direzione più vicina al target
+  let best=opts[0], bd=99999;
+  for(const d of opts){
+    const nr=g.r+d.r, nc=((g.c+d.c)%W+W)%W;
+    const dist=(nr-target.r)**2+(nc-target.c)**2;
+    if(dist<bd){bd=dist;best=d;}
+  }
+  g.dir=best;
+}
+
+function possibleDirs(g) {
+  const all=[{r:0,c:1},{r:0,c:-1},{r:1,c:0},{r:-1,c:0}];
+  return all.filter(d=>{
+    if(d.r===-g.dir.r&&d.c===-g.dir.c) return false; // no inversione
+    const nr=g.r+d.r, nc=((g.c+d.c)%W+W)%W;
+    if(nr<0||nr>=H) return false;
+    const cell=map[nr][nc];
+    if(cell===1) return false;
+    // i fantasmi non entrano nella casa tranne se 'eaten'
+    if(cell===0 && g.mode!=='eaten' && g.mode!=='house') {
+      // la casa (righe 9-12, col 8-12) è vietata
+      if(nr>=9&&nr<=12&&nc>=8&&nc<=12) return false;
+    }
+    return true;
+  });
+}
+
+function stepGhost(g) {
+  const onGrid = Math.abs(g.x-(g.c*CELL+CELL/2))<1 && Math.abs(g.y-(g.r*CELL+CELL/2))<1;
+  if(onGrid){
+    g.x=g.c*CELL+CELL/2; g.y=g.r*CELL+CELL/2;
+
+    if(g.mode==='house'){
+      g.houseTimer--;
+      if(g.houseTimer<=0){
+        g.mode='scatter'; g.r=7; g.c=10; // esci
+        g.x=g.c*CELL+CELL/2; g.y=g.r*CELL+CELL/2;
+        g.dir={r:0,c:-1};
+      }
+      return;
+    }
+    if(g.mode==='eaten'&&g.r===9&&g.c===10){ g.mode='scatter'; }
+    chooseGhostDir(g);
+    const nr=g.r+g.dir.r, nc=((g.c+g.dir.c)%W+W)%W;
+    if(!wall(nr,nc)){ g.r=nr; g.c=nc; }
+  }
+  const tx=g.c*CELL+CELL/2, ty=g.r*CELL+CELL/2;
+  const spd=g.mode==='eaten'?3:(g.mode==='frightened'?g.fspd:g.spd);
+  if(Math.abs(g.x-tx)>0) g.x+=Math.sign(tx-g.x)*Math.min(spd,Math.abs(g.x-tx));
+  if(Math.abs(g.y-ty)>0) g.y+=Math.sign(ty-g.y)*Math.min(spd,Math.abs(g.y-ty));
+  g.frame++;
+}
+
+// ── COLLISIONI ───────────────────────────────────────────────────────────────
+function checkCollisions(){
+  for(const g of ghosts){
+    if(g.mode==='house') continue;
+    if(Math.abs(pac.x-g.x)<CELL*0.75&&Math.abs(pac.y-g.y)<CELL*0.75){
+      if(g.mode==='frightened'){
+        eatCombo++;
+        const pts=200*(2**(eatCombo-1));
+        score+=pts; updateHUD();
+        spawnParticles(g.x,g.y,g.color);
+        g.mode='eaten'; g.dir={r:-1,c:0};
+      } else if(g.mode!=='eaten'){
+        loseLife(); return;
+      }
+    }
+  }
+}
+
+function loseLife(){
+  lives--; updateHUD();
+  spawnParticles(pac.x,pac.y,'#FFD700');
+  if(lives<=0){
+    state='gameover';
+    setTimeout(()=>{
+      ctx.fillStyle='rgba(0,0,0,0.7)';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='#f00';
+      ctx.font='bold 36px Arial';
+      ctx.textAlign='center';
+      ctx.fillText('GAME OVER',canvas.width/2,canvas.height/2-20);
+      ctx.fillStyle='#fff';
+      ctx.font='20px Arial';
+      ctx.fillText('Punteggio: '+score,canvas.width/2,canvas.height/2+20);
+      setTimeout(reset,3000);
+    },500);
+  } else {
+    state='msg';
+    setTimeout(()=>{
+      initLevel();
+      state='play';
+    },1500);
+  }
+}
+
+// ── PARTICELLE ───────────────────────────────────────────────────────────────
+function spawnParticles(x,y,col){
+  for(let i=0;i<16;i++){
+    const a=Math.random()*Math.PI*2, spd=1+Math.random()*3;
+    particles.push({x,y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,col,life:40});
+  }
+}
+function updateParticles(){
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.x+=p.vx; p.y+=p.vy; p.life--;
+    if(p.life<=0) particles.splice(i,1);
+  }
+}
+function drawParticles(){
+  for(const p of particles){
+    ctx.globalAlpha=p.life/40;
+    ctx.fillStyle=p.col;
+    ctx.fillRect(p.x-2,p.y-2,4,4);
+  }
+  ctx.globalAlpha=1;
+}
+
+// ── RENDER ───────────────────────────────────────────────────────────────────
+function drawMap(){
+  for(let r=0;r<H;r++){
+    for(let c=0;c<W;c++){
+      const x=c*CELL, y=r*CELL, v=map[r][c];
+      if(v===1){
+        ctx.fillStyle='#1a1aaa';
+        ctx.fillRect(x,y,CELL,CELL);
+        // bordo luminoso
+        ctx.strokeStyle='#4444ff';
+        ctx.lineWidth=1.5;
+        ctx.strokeRect(x+0.75,y+0.75,CELL-1.5,CELL-1.5);
+      } else if(v===2){
+        ctx.fillStyle='#FFD700';
+        ctx.beginPath(); ctx.arc(x+CELL/2,y+CELL/2,2.5,0,Math.PI*2); ctx.fill();
+      } else if(v===3){
+        const pulse=Math.sin(Date.now()/200)*1.5;
+        ctx.fillStyle='#FF6060';
+        ctx.shadowColor='#FF0000'; ctx.shadowBlur=10;
+        ctx.beginPath(); ctx.arc(x+CELL/2,y+CELL/2,5+pulse,0,Math.PI*2); ctx.fill();
+        ctx.shadowBlur=0;
+      }
+    }
+  }
+}
+
+function drawPac(){
+  const angle=Math.atan2(pac.dir.r,pac.dir.c);
+  const mouth=(pac.moving?Math.abs(Math.sin(pac.frame*0.25))*0.35:0.05)*Math.PI;
+  ctx.save();
+  ctx.translate(pac.x,pac.y);
+  ctx.rotate(angle);
+  ctx.fillStyle='#FFD700';
+  ctx.shadowColor='#FFD700'; ctx.shadowBlur=8;
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.arc(0,0,CELL/2-1,mouth,Math.PI*2-mouth);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur=0;
+  // occhio
+  ctx.fillStyle='#000';
+  ctx.beginPath(); ctx.arc(3,-5,2,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawGhost(g){
+  if(g.mode==='house') return; // non mostrare in casa prima di uscire... opzionale
+  const x=g.x, y=g.y, R=CELL/2-1;
+  const flash=frightLeft<80&&Math.floor(Date.now()/200)%2===0;
+  let col;
+  if(g.mode==='eaten') col=null;
+  else if(g.mode==='frightened') col=flash?'#fff':'#0000cc';
+  else col=g.color;
+
+  if(col){
+    ctx.fillStyle=col;
+    ctx.shadowColor=col; ctx.shadowBlur=8;
+    ctx.beginPath();
+    ctx.arc(x,y-R*0.15,R,Math.PI,0,false);
+    ctx.lineTo(x+R,y+R);
+    const sw=R*2/3;
+    for(let i=2;i>=0;i--) ctx.quadraticCurveTo(x-R+i*sw+sw/2,y+R+(i%2?-5:5),x-R+i*sw,y+R);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur=0;
+  }
+  // occhi
+  ctx.fillStyle=g.mode==='frightened'?(flash?'#f00':'#fff'):'#fff';
+  ctx.beginPath(); ctx.ellipse(x-R*0.32,y-R*0.2,R*0.25,R*0.32,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+R*0.32,y-R*0.2,R*0.25,R*0.32,0,0,Math.PI*2); ctx.fill();
+  if(g.mode!=='frightened'){
+    ctx.fillStyle='#00f';
+    ctx.beginPath(); ctx.arc(x-R*0.32+g.dir.c*2,y-R*0.2+g.dir.r*2,R*0.12,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x+R*0.32+g.dir.c*2,y-R*0.2+g.dir.r*2,R*0.12,0,Math.PI*2); ctx.fill();
+  }
+}
+
+// ── MODO SCATTER/CHASE ────────────────────────────────────────────────────────
+const MODE_SEQ=[{mode:'scatter',ticks:420},{mode:'chase',ticks:1200},{mode:'scatter',ticks:420},{mode:'chase',ticks:1200},{mode:'scatter',ticks:300},{mode:'chase',ticks:6000}];
+let modeTick=0, modeIdx=0;
+
+function updateModes(){
+  if(frightLeft>0){ frightLeft--; return; }
+  modeTick++;
+  if(modeIdx<MODE_SEQ.length-1&&modeTick>=MODE_SEQ[modeIdx].ticks){
+    modeIdx++; modeTick=0;
+    ghosts.forEach(g=>{ if(g.mode==='chase'||g.mode==='scatter'){ g.mode=MODE_SEQ[modeIdx].mode; g.dir={r:-g.dir.r,c:-g.dir.c}; } });
+  }
+  ghosts.forEach(g=>{ if(g.mode==='chase'||g.mode==='scatter') g.mode=MODE_SEQ[modeIdx].mode; });
+}
+
+// ── GAME LOOP ─────────────────────────────────────────────────────────────────
+function gameLoop(){
+  cancelAnimationFrame(frameId);
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawMap();
+
+  if(state==='play'){
+    stepPac();
+    updateModes();
+    ghosts.forEach(stepGhost);
+    checkCollisions();
+    updateParticles();
+    if(totalDots<=0 && state==='play'){
+      state='msg';
+      level++;
+      updateHUD();
+      setTimeout(()=>{
+        ctx.fillStyle='rgba(0,0,0,0.6)';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle='#0f0';
+        ctx.font='bold 30px Arial';
+        ctx.textAlign='center';
+        ctx.fillText('LIVELLO '+level+'!',canvas.width/2,canvas.height/2);
+      },0);
+      setTimeout(()=>{ initLevel(); modeTick=0; modeIdx=0; state='play'; },2000);
+    }
+  }
+
+  drawParticles();
+  drawPac();
+  ghosts.forEach(drawGhost);
+
+  if(state==='play'||state==='msg') frameId=requestAnimationFrame(gameLoop);
+}
+
+reset();
+</script>
+</body>
+</html>
